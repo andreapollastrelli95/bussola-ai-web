@@ -1,0 +1,59 @@
+name: Pubblica e aggiorna BUSSOLA AI
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '30 8 * * 2-6'
+      timezone: Europe/Rome
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: bussola-pages
+  cancel-in-progress: false
+jobs:
+  prepara:
+    if: github.ref == 'refs/heads/main' && github.repository == 'andreapollastrelli95/bussola-ai-web'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        if: github.event_name != 'push'
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Aggiorna archivio cifrato
+        if: github.event_name != 'push'
+        env:
+          MARKET_ARCHIVE_KEY: ${{ secrets.MARKET_ARCHIVE_KEY }}
+        run: node aggiorna.mjs
+      - name: Conserva lo storico cifrato
+        if: github.event_name != 'push'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- site/mercati.bin
+          if ! git diff --cached --quiet; then
+            git commit -m "Aggiorna archivio cifrato"
+            git push origin HEAD:main
+          fi
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf
+        with:
+          path: site
+          retention-days: 1
+  pubblica:
+    runs-on: ubuntu-latest
+    needs: prepara
+    timeout-minutes: 8
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
